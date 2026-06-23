@@ -1,0 +1,205 @@
+import Link from "next/link";
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { ScoreBadge } from "@/components/ScoreBadge";
+import { ReviewCard } from "@/components/ReviewCard";
+import { Disclaimer } from "@/components/Disclaimer";
+import { MonetizationSlot } from "@/components/MonetizationSlot";
+import {
+  getCompanyById,
+  getReviewsForShip,
+  getShipByImo,
+} from "@/lib/data/repository";
+import {
+  cadetShippingScore,
+  overallMarinerScore,
+  paySummary,
+  summaryAverage,
+} from "@/lib/scoring";
+import { formatCurrency, formatNumber, formatScore } from "@/lib/format";
+
+type Params = Promise<{ imo: string }>;
+
+export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
+  const { imo } = await params;
+  const ship = await getShipByImo(imo);
+  return { title: ship ? `${ship.name} — Cadet Sea Report` : "Vessel not found" };
+}
+
+export default async function ShipProfilePage({ params }: { params: Params }) {
+  const { imo } = await params;
+  const ship = await getShipByImo(imo);
+  if (!ship) notFound();
+
+  const [reviews, company] = await Promise.all([
+    getReviewsForShip(ship.id),
+    ship.company_id ? getCompanyById(ship.company_id) : Promise.resolve(null),
+  ]);
+
+  const approved = reviews.filter((r) => r.moderation_status === "approved");
+  const cadetScore = cadetShippingScore(reviews);
+  const marinerScore = overallMarinerScore(reviews);
+  const pay = paySummary(reviews);
+
+  const specs: { label: string; value: string }[] = [
+    { label: "IMO number", value: ship.imo_number },
+    { label: "MMSI", value: ship.mmsi ?? "—" },
+    { label: "Call sign", value: ship.call_sign ?? "—" },
+    { label: "Flag", value: ship.flag ?? "—" },
+    { label: "Ship type", value: ship.ship_type ?? "—" },
+    { label: "Year built", value: ship.year_built ? String(ship.year_built) : "—" },
+    { label: "Gross tonnage", value: formatNumber(ship.gross_tonnage, " GT") },
+    { label: "Deadweight", value: formatNumber(ship.deadweight, " t") },
+    { label: "Length", value: formatNumber(ship.length, " m") },
+    { label: "Beam", value: formatNumber(ship.beam, " m") },
+    { label: "Owner / manager", value: ship.owner_manager ?? "—" },
+    { label: "Operator", value: ship.operator ?? "—" },
+    { label: "Class society", value: ship.class_society ?? "—" },
+  ];
+
+  const summaries = [
+    { label: "Pay accuracy", value: summaryAverage(reviews, "pay_accuracy_rating") },
+    { label: "Safety culture", value: summaryAverage(reviews, "safety_culture_rating") },
+    { label: "Training quality", value: summaryAverage(reviews, "training_quality_rating") },
+  ];
+
+  return (
+    <div className="mx-auto max-w-6xl px-4 py-8">
+      <Link href="/ships" className="text-sm text-accent hover:underline">
+        ← Back to search
+      </Link>
+
+      {/* Header */}
+      <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-navy">{ship.name}</h1>
+          <p className="text-sm text-slate-500">
+            IMO {ship.imo_number}
+            {ship.ship_type ? ` · ${ship.ship_type}` : ""}
+            {ship.flag ? ` · ${ship.flag}` : ""}
+          </p>
+          {company && (
+            <Link
+              href={`/companies/${company.id}`}
+              className="text-sm text-accent hover:underline"
+            >
+              {company.name}
+            </Link>
+          )}
+        </div>
+        <Link
+          href={`/review/new?ship=${ship.imo_number}`}
+          className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90"
+        >
+          Submit a review for this ship
+        </Link>
+      </div>
+
+      {/* Scores */}
+      <div className="mt-6 grid gap-4 sm:grid-cols-2">
+        <div className="rounded-lg border border-[var(--border)] bg-white p-5">
+          <ScoreBadge score={cadetScore} label="Cadet Shipping Score" size="lg" />
+          <p className="mt-2 text-xs text-slate-500">
+            From cadet, midshipman, and apprentice reviews only.
+          </p>
+        </div>
+        <div className="rounded-lg border border-[var(--border)] bg-white p-5">
+          <ScoreBadge score={marinerScore} label="Overall Mariner Score" size="lg" />
+          <p className="mt-2 text-xs text-slate-500">From all approved reviews.</p>
+        </div>
+      </div>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-3">
+        {/* Left: specs + summaries */}
+        <div className="space-y-6 lg:col-span-2">
+          <section className="rounded-lg border border-[var(--border)] bg-white p-5">
+            <h2 className="font-semibold text-navy">Vessel information</h2>
+            {ship.data_source === "user_suggested" && (
+              <p className="mt-1 text-xs text-amber-700">
+                User-suggested vessel. Details will be confirmed via a vessel-data provider later.
+              </p>
+            )}
+            <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
+              {specs.map((s) => (
+                <div key={s.label}>
+                  <dt className="text-xs text-slate-400">{s.label}</dt>
+                  <dd className="text-navy">{s.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+
+          <section className="grid gap-4 sm:grid-cols-3">
+            {summaries.map((s) => (
+              <div key={s.label} className="rounded-lg border border-[var(--border)] bg-white p-4">
+                <p className="text-xs uppercase tracking-wide text-slate-500">{s.label}</p>
+                <p className="mt-1 text-2xl font-bold text-navy">
+                  {formatScore(s.value)}
+                  {s.value !== null && <span className="text-sm font-normal text-slate-400">/10</span>}
+                </p>
+              </div>
+            ))}
+          </section>
+
+          {/* Reviews */}
+          <section>
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-semibold text-navy">
+                Reviews ({approved.length})
+              </h2>
+            </div>
+            <div className="mt-3">
+              <Disclaimer />
+            </div>
+            {approved.length > 0 ? (
+              <div className="mt-4 space-y-4">
+                {approved
+                  .sort((a, b) => b.created_at.localeCompare(a.created_at))
+                  .map((r) => (
+                    <ReviewCard key={r.id} review={r} />
+                  ))}
+              </div>
+            ) : (
+              <p className="mt-4 rounded-md border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
+                No approved reviews yet.{" "}
+                <Link href={`/review/new?ship=${ship.imo_number}`} className="text-accent underline">
+                  Be the first to review this ship.
+                </Link>
+              </p>
+            )}
+          </section>
+        </div>
+
+        {/* Right: pay summary + sponsor slot */}
+        <div className="space-y-6">
+          <section className="rounded-lg border border-[var(--border)] bg-white p-5">
+            <h2 className="font-semibold text-navy">Pay summary</h2>
+            <p className="mt-1 text-xs text-slate-500">
+              Self-reported by reviewers. Not verified.
+            </p>
+            <dl className="mt-3 space-y-2 text-sm">
+              <Row label="Average reported daily pay" value={formatCurrency(pay.averageDailyPay, pay.currency)} />
+              <Row label="Currency" value={pay.currency} />
+              <Row label="Reviews reporting overtime" value={String(pay.overtimeCount)} />
+              <Row label="Reviews reporting ammo pay" value={String(pay.ammoPayCount)} />
+              <Row label="Reviews reporting restriction port pay" value={String(pay.restrictionPortPayCount)} />
+              <Row label="Reviews reporting hazard pay" value={String(pay.hazardPayCount)} />
+              <Row label="Reviews reporting travel reimbursement" value={String(pay.travelReimbursedCount)} />
+              <Row label="Reviews reporting pay issues" value={String(pay.payIssueCount)} />
+            </dl>
+          </section>
+          <MonetizationSlot label="Sponsored maritime jobs (coming soon)" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] pb-1 last:border-0">
+      <dt className="text-slate-500">{label}</dt>
+      <dd className="font-semibold text-navy">{value}</dd>
+    </div>
+  );
+}

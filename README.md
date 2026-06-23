@@ -1,36 +1,171 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Cadet Sea Report ⚓
 
-## Getting Started
+Anonymous, moderated maritime ship reviews by cadets and mariners. Search a
+vessel by name or IMO, read what pay, safety, training, workload, and quality of
+life were really like aboard, and submit your own verified review.
 
-First, run the development server:
+This repository is a working **MVP**. It runs **immediately with built-in mock
+data and a demo sign-in** — no database or accounts required to see it working.
+Supabase (database + auth + file storage) and a real vessel-data provider are
+wired in cleanly so you can switch them on later.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+---
+
+## 1. What you need (all free to start)
+
+| Tool | Why | Link |
+| --- | --- | --- |
+| **Node.js 20+** | Runs the app on your computer | https://nodejs.org (download the "LTS" version) |
+| **GitHub account** | Stores your code | https://github.com |
+| **Vercel account** | Hosts the live website (free tier) | https://vercel.com |
+| **Supabase account** | Database + login (only when you're ready) | https://supabase.com |
+
+You do **not** need Supabase or any paid API to run the MVP. No paid services
+are used.
+
+---
+
+## 2. Run it on your computer (5 minutes)
+
+1. **Install the tools** above (just Node.js for now).
+2. Open a terminal in this project folder.
+3. Install the project's building blocks:
+   ```bash
+   npm install
+   ```
+4. Start the site:
+   ```bash
+   npm run dev
+   ```
+5. Open **http://localhost:3000** in your browser. You should see the homepage
+   with ships and reviews already filled in (mock data).
+
+> Stop the server anytime with `Ctrl + C` in the terminal.
+
+---
+
+## 3. Try every feature (no setup needed)
+
+The MVP ships with demo data and a demo sign-in so you can click through the
+whole product:
+
+- **Homepage** (`/`) — search, top-rated ships, recent reviews.
+- **Search** (`/ships`) — filter by flag, ship type, company.
+- **Ship profile** (`/ships/<IMO>`) — specs, Cadet Shipping Score, Overall
+  Mariner Score, pay summary, anonymous reviews.
+- **Companies** (`/companies`) — aggregated company scores.
+- **Log in / Sign up** (`/login`) — create a demo account, or click
+  **"Sign in as demo admin"** to test moderation.
+- **Get verified** (`/verify`) — submit a (placeholder) verification request.
+- **Write a review** (`/review/new`) — only available after you're logged in and
+  verified/pending. Reviews go to the moderation queue.
+- **Admin dashboard** (`/admin`) — sign in as the demo admin to approve, reject,
+  edit, or flag reviews and verification requests.
+- **Legal/info** — `/guidelines`, `/privacy`, `/terms`, `/about`, `/advertise`.
+
+> How to test the review flow end-to-end: open `/login` → "Sign in as demo
+> admin" (admin is auto-verified) → `/review/new` → submit a review → open
+> `/admin` → approve it → see it appear on the ship's profile page.
+
+---
+
+## 4. Project structure
+
+```
+src/
+  app/                 Pages (Next.js App Router)
+    page.tsx           Homepage
+    ships/             Search, ship profiles, "suggest a ship"
+    review/            Submit review + confirmation
+    companies/         Company list + profile
+    login/ verify/ admin/   Auth, verification, moderation
+    guidelines/ privacy/ terms/ about/ advertise/   Static pages
+  components/           Reusable UI (Header, Footer, cards, badges…)
+  lib/
+    types.ts           All data shapes (mirror the database tables)
+    scoring.ts         Cadet Shipping Score + Overall Mariner Score
+    moderation.ts      Auto-flagging for privacy/safety
+    format.ts          Display helpers (role labels, currency…)
+    auth.ts            Demo sign-in (swap for Supabase Auth later)
+    data/
+      mock.ts          Seed data (ships, companies, reviews)
+      store.ts         In-memory store (swap for Supabase later)
+      repository.ts    The ONLY place the app reads/writes data
+    actions/           Server actions (forms): auth, reviews, verification, moderation
+    vessel/            vesselLookupProvider abstraction (mock now, real API later)
+supabase/
+  migrations/0001_init.sql   Database schema for when you add Supabase
+.env.example                 Environment variables (copy to .env.local)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+**Why it's built this way:** every page reads data through
+`src/lib/data/repository.ts`. Today that file uses in-memory mock data. To go
+live with a real database, you only reimplement that one file (and `auth.ts`)
+against Supabase — the pages don't change.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+---
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## 5. Environment variables
 
-## Learn More
+The MVP needs **none**. When you add Supabase, copy `.env.example` to
+`.env.local` and fill it in:
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+cp .env.example .env.local
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Variable | What it's for |
+| --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Your Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public Supabase key (browser-safe) |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server-only admin key — never share/commit |
+| `CREDENTIAL_HASH_SALT` | Long random string used to hash credential numbers |
+| `VESSEL_PROVIDER` | Keep `mock` for now |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+> Never commit `.env.local`. It's already in `.gitignore`.
 
-## Deploy on Vercel
+---
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## 6. Add the database later (Supabase)
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+1. Create a project at https://supabase.com.
+2. Go to **SQL Editor → New query**, paste the contents of
+   `supabase/migrations/0001_init.sql`, and click **Run**.
+3. Copy your keys from **Project Settings → API** into `.env.local`.
+4. Reimplement `src/lib/data/repository.ts` and `src/lib/auth.ts` to call
+   Supabase (the function names and return types stay the same).
+
+---
+
+## 7. Deploy to the internet (Vercel)
+
+1. Push this project to a GitHub repository.
+2. Go to https://vercel.com → **Add New… → Project** → import your repo.
+3. Framework preset will auto-detect **Next.js**. Click **Deploy**.
+4. (Later) Add your environment variables under **Project → Settings →
+   Environment Variables**, then redeploy.
+
+That's it — Vercel gives you a live URL.
+
+---
+
+## 8. Useful commands
+
+```bash
+npm run dev      # run locally at http://localhost:3000
+npm run build    # production build (also type-checks)
+npm run start    # run the production build
+npm run lint     # check code style
+```
+
+---
+
+## Important notes
+
+- **Vessel data is illustrative mock data.** We never scrape third-party sites.
+  A licensed provider can be added behind `src/lib/vessel/`.
+- **Reviews are anonymous and always moderated** before they appear publicly.
+- **Paid/monetization features are placeholders only** and never influence
+  review scores or moderation.
+- The demo sign-in is for local development only and is **not secure** — replace
+  it with Supabase Auth before going live.

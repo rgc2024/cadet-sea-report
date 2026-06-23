@@ -1,65 +1,135 @@
-import Image from "next/image";
+import Link from "next/link";
+import { SearchBar } from "@/components/SearchBar";
+import { ShipCard } from "@/components/ShipCard";
+import { ReviewCard } from "@/components/ReviewCard";
+import { Disclaimer } from "@/components/Disclaimer";
+import { getRecentApprovedReviews, getReviews, getShips } from "@/lib/data/repository";
+import { cadetShippingScore } from "@/lib/scoring";
 
-export default function Home() {
+export default async function HomePage() {
+  const [ships, allReviews, recent] = await Promise.all([
+    getShips(),
+    getReviews(),
+    getRecentApprovedReviews(4),
+  ]);
+
+  const shipSummaries = ships
+    .map((ship) => {
+      const shipReviews = allReviews.filter((r) => r.ship_id === ship.id);
+      const approved = shipReviews.filter((r) => r.moderation_status === "approved");
+      return {
+        ship,
+        cadetScore: cadetShippingScore(shipReviews),
+        reviewCount: approved.length,
+      };
+    })
+    .filter((s) => s.cadetScore !== null)
+    .sort((a, b) => (b.cadetScore ?? 0) - (a.cadetScore ?? 0))
+    .slice(0, 3);
+
+  const shipById = new Map(ships.map((s) => [s.id, s]));
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
+    <div>
+      {/* Hero */}
+      <section className="bg-navy text-white">
+        <div className="mx-auto max-w-4xl px-4 py-16 text-center">
+          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
+            Know the ship before you sail
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+          <p className="mx-auto mt-3 max-w-2xl text-slate-200">
+            Cadet Sea Report lets cadets and mariners search any vessel by name or IMO number and
+            read honest, anonymous, moderated reviews about pay, safety, training, workload, and
+            life aboard.
+          </p>
+          <div className="mx-auto mt-6 max-w-2xl">
+            <SearchBar />
+          </div>
+          <p className="mt-3 text-sm text-slate-300">
+            Reading reviews is free and requires no account.{" "}
+            <Link href="/review/new" className="underline">
+              Write a review
+            </Link>{" "}
+            after a quick verification.
           </p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
+      </section>
+
+      <div className="mx-auto max-w-6xl space-y-12 px-4 py-10">
+        <Disclaimer />
+
+        {/* How it works */}
+        <section>
+          <h2 className="text-xl font-semibold text-navy">How it works</h2>
+          <div className="mt-4 grid gap-4 sm:grid-cols-3">
+            {[
+              {
+                title: "1. Search a vessel",
+                body: "Find a ship by name or IMO number. We check our database first; you can suggest a ship if it is missing.",
+              },
+              {
+                title: "2. Read anonymous reviews",
+                body: "See structured ratings and two scores: a Cadet Shipping Score and an Overall Mariner Score.",
+              },
+              {
+                title: "3. Share your experience",
+                body: "Verified cadets and mariners can post. Every review is moderated for privacy and safety before going public.",
+              },
+            ].map((c) => (
+              <div key={c.title} className="rounded-lg border border-[var(--border)] bg-white p-5">
+                <h3 className="font-semibold text-navy">{c.title}</h3>
+                <p className="mt-2 text-sm text-slate-600">{c.body}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Top-rated cadet ships */}
+        <section>
+          <div className="flex items-center justify-between">
+            <h2 className="text-xl font-semibold text-navy">Top-rated cadet ships</h2>
+            <Link href="/ships" className="text-sm text-accent hover:underline">
+              Browse all vessels →
+            </Link>
+          </div>
+          {shipSummaries.length > 0 ? (
+            <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {shipSummaries.map((s) => (
+                <ShipCard
+                  key={s.ship.id}
+                  ship={s.ship}
+                  cadetScore={s.cadetScore}
+                  reviewCount={s.reviewCount}
+                />
+              ))}
+            </div>
+          ) : (
+            <p className="mt-4 text-sm text-slate-500">No rated ships yet.</p>
+          )}
+        </section>
+
+        {/* Recent approved reviews */}
+        <section>
+          <h2 className="text-xl font-semibold text-navy">Recent reviews</h2>
+          {recent.length > 0 ? (
+            <div className="mt-4 grid gap-4 lg:grid-cols-2">
+              {recent.map((r) => {
+                const ship = shipById.get(r.ship_id);
+                return (
+                  <ReviewCard
+                    key={r.id}
+                    review={r}
+                    shipName={ship?.name}
+                    shipImo={ship?.imo_number}
+                  />
+                );
+              })}
+            </div>
+          ) : (
+            <p className="mt-4 text-sm text-slate-500">No reviews yet.</p>
+          )}
+        </section>
+      </div>
     </div>
   );
 }
