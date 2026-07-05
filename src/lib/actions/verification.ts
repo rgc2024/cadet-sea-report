@@ -5,11 +5,10 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import {
   addVerificationRequest,
-  newVerificationId,
+  setProfileVerification,
   setVerificationStatus,
+  type NewVerificationRequest,
 } from "@/lib/data/repository";
-import { store } from "@/lib/data/store";
-import type { VerificationRequest } from "@/lib/types";
 
 // Never store raw credential numbers. We keep only a salted hash (for matching)
 // and a redacted value (last 4 chars) for admin display.
@@ -49,8 +48,7 @@ export async function submitVerificationAction(formData: FormData) {
       : null;
   const companyDomain = verificationType.includes("company") ? emailDomain(emailRaw) : null;
 
-  const req: VerificationRequest = {
-    id: newVerificationId(),
+  const req: NewVerificationRequest = {
     user_id: user!.user_id,
     verification_type: verificationType || (requestManual ? "manual_review" : "unspecified"),
     country,
@@ -62,17 +60,15 @@ export async function submitVerificationAction(formData: FormData) {
     document_upload_status: "placeholder",
     admin_status: "pending",
     admin_notes: "",
-    created_at: new Date().toISOString(),
   };
 
   await addVerificationRequest(req);
 
   // Move the user's profile to "pending" so they can submit reviews that will
-  // still go through moderation.
-  const profile = store.profiles.find((p) => p.user_id === user!.user_id);
-  if (profile) {
-    profile.verified_status = "pending";
-    profile.verification_method = req.verification_type;
+  // still go through moderation. If a domain already auto-verified them, keep
+  // that stronger status.
+  if (user!.verified_status !== "verified") {
+    await setProfileVerification(user!.user_id, "pending", req.verification_type);
   }
 
   redirect("/verify?submitted=1");

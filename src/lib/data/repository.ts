@@ -1,34 +1,205 @@
+import { createSupabaseAdminClient, DOCUMENT_BUCKET } from "../supabase/admin";
 import type {
+  AllowedEmailDomain,
   Company,
+  DocumentStatus,
+  DocumentType,
+  DocumentUpload,
   ModerationStatus,
+  PaySummary,
   Review,
+  ReviewerType,
   Ship,
   VerificationRequest,
 } from "../types";
-import { store } from "./store";
 
 // ---------------------------------------------------------------------------
 // Repository: the single place the rest of the app reads/writes domain data.
-// Today it is backed by the in-memory `store`. To move to Supabase later,
-// reimplement these functions against the database without changing callers.
+// Backed by Supabase (Postgres + Storage) via the server-side service-role
+// client. Access control is enforced in the app (admin checks) and by RLS for
+// any direct anon access.
 // ---------------------------------------------------------------------------
 
-function genId(prefix: string): string {
-  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+type Row = Record<string, unknown>;
+
+const s = (v: unknown): string => (v == null ? "" : String(v));
+const sn = (v: unknown): string | null => (v == null ? null : String(v));
+const n = (v: unknown): number => Number(v);
+const nn = (v: unknown): number | null => (v == null ? null : Number(v));
+const b = (v: unknown): boolean => v === true || v === "true" || v === "t";
+const arr = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
+
+// --- Mappers -------------------------------------------------------------
+
+function mapShip(r: Row): Ship {
+  return {
+    id: s(r.id),
+    imo_number: s(r.imo_number),
+    name: s(r.name),
+    mmsi: sn(r.mmsi),
+    call_sign: sn(r.call_sign),
+    flag: sn(r.flag),
+    ship_type: sn(r.ship_type),
+    year_built: nn(r.year_built),
+    gross_tonnage: nn(r.gross_tonnage),
+    deadweight: nn(r.deadweight),
+    length: nn(r.length),
+    beam: nn(r.beam),
+    owner_manager: sn(r.owner_manager),
+    operator: sn(r.operator),
+    class_society: sn(r.class_society),
+    company_id: sn(r.company_id),
+    data_source: s(r.data_source),
+    data_last_updated: s(r.data_last_updated),
+    created_at: s(r.created_at),
+  };
+}
+
+function mapCompany(r: Row): Company {
+  return {
+    id: s(r.id),
+    name: s(r.name),
+    company_type: sn(r.company_type),
+    website: sn(r.website),
+    notes: sn(r.notes),
+    claimed_status: s(r.claimed_status) as Company["claimed_status"],
+    created_at: s(r.created_at),
+  };
+}
+
+function mapReview(r: Row): Review {
+  return {
+    id: s(r.id),
+    ship_id: s(r.ship_id),
+    company_id: sn(r.company_id),
+    user_id: sn(r.user_id),
+    reviewer_type: s(r.reviewer_type) as ReviewerType,
+    public_role_label: s(r.public_role_label),
+    department: s(r.department) as Review["department"],
+    role: s(r.role) as ReviewerType,
+    sailing_season: s(r.sailing_season) as Review["sailing_season"],
+    sailing_year: n(r.sailing_year),
+    daily_pay_rate: nn(r.daily_pay_rate),
+    currency: s(r.currency) || "USD",
+    overtime_available: b(r.overtime_available),
+    ammo_pay: b(r.ammo_pay),
+    restriction_port_pay: b(r.restriction_port_pay),
+    hazard_pay: b(r.hazard_pay),
+    bonus_pay: b(r.bonus_pay),
+    travel_reimbursed: b(r.travel_reimbursed),
+    vaccine_or_medical_reimbursed: b(r.vaccine_or_medical_reimbursed),
+    pay_explained_clearly: b(r.pay_explained_clearly),
+    pay_matched_expectations: b(r.pay_matched_expectations),
+    pay_accuracy_rating: n(r.pay_accuracy_rating),
+    training_quality_rating: n(r.training_quality_rating),
+    safety_culture_rating: n(r.safety_culture_rating),
+    workload_fatigue_rating: n(r.workload_fatigue_rating),
+    food_rating: n(r.food_rating),
+    berthing_rating: n(r.berthing_rating),
+    internet_rating: n(r.internet_rating),
+    port_time_rating: n(r.port_time_rating),
+    professionalism_rating: n(r.professionalism_rating),
+    overall_rating: n(r.overall_rating),
+    would_recommend: s(r.would_recommend) as Review["would_recommend"],
+    review_text: s(r.review_text),
+    moderation_status: s(r.moderation_status) as ModerationStatus,
+    auto_flagged: b(r.auto_flagged),
+    flag_reasons: arr(r.flag_reasons),
+    admin_notes: s(r.admin_notes),
+    created_at: s(r.created_at),
+  };
+}
+
+function mapVerification(r: Row): VerificationRequest {
+  return {
+    id: s(r.id),
+    user_id: s(r.user_id),
+    verification_type: s(r.verification_type),
+    country: (s(r.country) === "non_us" ? "non_us" : "us") as VerificationRequest["country"],
+    credential_type: sn(r.credential_type),
+    credential_hash: sn(r.credential_hash),
+    credential_redacted: sn(r.credential_redacted),
+    school_email_domain: sn(r.school_email_domain),
+    company_email_domain: sn(r.company_email_domain),
+    document_upload_status: s(r.document_upload_status) as VerificationRequest["document_upload_status"],
+    admin_status: s(r.admin_status) as VerificationRequest["admin_status"],
+    admin_notes: s(r.admin_notes),
+    created_at: s(r.created_at),
+  };
+}
+
+function mapDocument(r: Row): DocumentUpload {
+  return {
+    id: s(r.id),
+    user_id: s(r.user_id),
+    ship_id: sn(r.ship_id),
+    company_id: sn(r.company_id),
+    storage_path: s(r.storage_path),
+    original_filename: s(r.original_filename),
+    content_type: s(r.content_type),
+    document_type: s(r.document_type) as DocumentType,
+    status: s(r.status) as DocumentStatus,
+    admin_notes: s(r.admin_notes),
+    created_at: s(r.created_at),
+  };
+}
+
+function mapPaySummary(r: Row): PaySummary {
+  return {
+    id: s(r.id),
+    document_id: sn(r.document_id),
+    ship_id: s(r.ship_id),
+    company_id: sn(r.company_id),
+    role_label: s(r.role_label),
+    reviewer_type: s(r.reviewer_type) as ReviewerType,
+    sailing_year: nn(r.sailing_year),
+    currency: s(r.currency) || "USD",
+    daily_pay_rate: nn(r.daily_pay_rate),
+    monthly_pay_rate: nn(r.monthly_pay_rate),
+    overtime_available: b(r.overtime_available),
+    notes: s(r.notes),
+    is_published: b(r.is_published),
+    created_at: s(r.created_at),
+  };
+}
+
+function mapDomain(r: Row): AllowedEmailDomain {
+  return {
+    id: s(r.id),
+    domain: s(r.domain),
+    reviewer_type: s(r.reviewer_type) as ReviewerType,
+    is_active: b(r.is_active),
+    note: sn(r.note),
+    created_at: s(r.created_at),
+  };
+}
+
+function db() {
+  return createSupabaseAdminClient();
+}
+
+function unwrap<T>(data: T | null, error: { message: string } | null, context: string): T {
+  if (error) throw new Error(`${context}: ${error.message}`);
+  return data as T;
 }
 
 // --- Ships ---------------------------------------------------------------
 
 export async function getShips(): Promise<Ship[]> {
-  return store.ships;
+  const { data, error } = await db().from("ships").select("*").order("name");
+  return unwrap(data, error, "getShips").map(mapShip);
 }
 
 export async function getShipByImo(imo: string): Promise<Ship | null> {
-  return store.ships.find((s) => s.imo_number === imo) ?? null;
+  const { data, error } = await db().from("ships").select("*").eq("imo_number", imo).maybeSingle();
+  if (error) throw new Error(`getShipByImo: ${error.message}`);
+  return data ? mapShip(data) : null;
 }
 
 export async function getShipById(id: string): Promise<Ship | null> {
-  return store.ships.find((s) => s.id === id) ?? null;
+  const { data, error } = await db().from("ships").select("*").eq("id", id).maybeSingle();
+  if (error) throw new Error(`getShipById: ${error.message}`);
+  return data ? mapShip(data) : null;
 }
 
 export interface ShipSearchFilters {
@@ -39,20 +210,19 @@ export interface ShipSearchFilters {
 }
 
 export async function searchShips(filters: ShipSearchFilters): Promise<Ship[]> {
-  const q = filters.query?.trim().toLowerCase();
-  return store.ships.filter((s) => {
-    if (q) {
-      const haystack = `${s.name} ${s.imo_number} ${s.operator ?? ""} ${s.owner_manager ?? ""}`.toLowerCase();
-      if (!haystack.includes(q)) return false;
-    }
-    if (filters.flag && s.flag !== filters.flag) return false;
-    if (filters.shipType && s.ship_type !== filters.shipType) return false;
-    if (filters.company) {
-      const company = store.companies.find((c) => c.id === filters.company);
-      if (company && s.company_id !== company.id) return false;
-    }
-    return true;
-  });
+  let q = db().from("ships").select("*").order("name");
+  if (filters.flag) q = q.eq("flag", filters.flag);
+  if (filters.shipType) q = q.eq("ship_type", filters.shipType);
+  if (filters.company) q = q.eq("company_id", filters.company);
+  const term = filters.query?.trim();
+  if (term) {
+    const like = `%${term}%`;
+    q = q.or(
+      `name.ilike.${like},imo_number.ilike.${like},operator.ilike.${like},owner_manager.ilike.${like}`,
+    );
+  }
+  const { data, error } = await q;
+  return unwrap(data, error, "searchShips").map(mapShip);
 }
 
 export async function addSuggestedShip(input: {
@@ -62,81 +232,93 @@ export async function addSuggestedShip(input: {
   ship_type?: string | null;
   operator?: string | null;
 }): Promise<Ship> {
-  const ship: Ship = {
-    id: genId("ship"),
-    imo_number: input.imo_number,
-    name: input.name,
-    mmsi: null,
-    call_sign: null,
-    flag: input.flag ?? null,
-    ship_type: input.ship_type ?? null,
-    year_built: null,
-    gross_tonnage: null,
-    deadweight: null,
-    length: null,
-    beam: null,
-    owner_manager: input.operator ?? null,
-    operator: input.operator ?? null,
-    class_society: null,
-    company_id: null,
-    data_source: "user_suggested",
-    data_last_updated: new Date().toISOString(),
-    created_at: new Date().toISOString(),
-  };
-  store.ships.push(ship);
-  return ship;
+  const { data, error } = await db()
+    .from("ships")
+    .insert({
+      imo_number: input.imo_number,
+      name: input.name,
+      flag: input.flag ?? null,
+      ship_type: input.ship_type ?? null,
+      owner_manager: input.operator ?? null,
+      operator: input.operator ?? null,
+      data_source: "user_suggested",
+    })
+    .select("*")
+    .single();
+  return mapShip(unwrap(data, error, "addSuggestedShip"));
 }
 
 export async function distinctFlags(): Promise<string[]> {
-  return [...new Set(store.ships.map((s) => s.flag).filter((f): f is string => !!f))].sort();
+  const { data, error } = await db().from("ships").select("flag");
+  const rows = unwrap(data, error, "distinctFlags");
+  return [...new Set(rows.map((r) => sn(r.flag)).filter((f): f is string => !!f))].sort();
 }
 
 export async function distinctShipTypes(): Promise<string[]> {
-  return [...new Set(store.ships.map((s) => s.ship_type).filter((t): t is string => !!t))].sort();
+  const { data, error } = await db().from("ships").select("ship_type");
+  const rows = unwrap(data, error, "distinctShipTypes");
+  return [...new Set(rows.map((r) => sn(r.ship_type)).filter((t): t is string => !!t))].sort();
 }
 
 // --- Companies -----------------------------------------------------------
 
 export async function getCompanies(): Promise<Company[]> {
-  return store.companies;
+  const { data, error } = await db().from("companies").select("*").order("name");
+  return unwrap(data, error, "getCompanies").map(mapCompany);
 }
 
 export async function getCompanyById(id: string): Promise<Company | null> {
-  return store.companies.find((c) => c.id === id) ?? null;
+  const { data, error } = await db().from("companies").select("*").eq("id", id).maybeSingle();
+  if (error) throw new Error(`getCompanyById: ${error.message}`);
+  return data ? mapCompany(data) : null;
 }
 
 // --- Reviews -------------------------------------------------------------
 
 export async function getReviews(): Promise<Review[]> {
-  return store.reviews;
+  const { data, error } = await db().from("reviews").select("*");
+  return unwrap(data, error, "getReviews").map(mapReview);
 }
 
 export async function getApprovedReviews(): Promise<Review[]> {
-  return store.reviews.filter((r) => r.moderation_status === "approved");
+  const { data, error } = await db().from("reviews").select("*").eq("moderation_status", "approved");
+  return unwrap(data, error, "getApprovedReviews").map(mapReview);
 }
 
 export async function getReviewsForShip(shipId: string): Promise<Review[]> {
-  return store.reviews.filter((r) => r.ship_id === shipId);
+  const { data, error } = await db().from("reviews").select("*").eq("ship_id", shipId);
+  return unwrap(data, error, "getReviewsForShip").map(mapReview);
 }
 
 export async function getReviewsForCompany(companyId: string): Promise<Review[]> {
-  return store.reviews.filter((r) => r.company_id === companyId);
+  const { data, error } = await db().from("reviews").select("*").eq("company_id", companyId);
+  return unwrap(data, error, "getReviewsForCompany").map(mapReview);
 }
 
 export async function getRecentApprovedReviews(limit: number): Promise<Review[]> {
-  return store.reviews
-    .filter((r) => r.moderation_status === "approved")
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))
-    .slice(0, limit);
+  const { data, error } = await db()
+    .from("reviews")
+    .select("*")
+    .eq("moderation_status", "approved")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  return unwrap(data, error, "getRecentApprovedReviews").map(mapReview);
 }
 
 export async function getReviewsByStatus(status: ModerationStatus): Promise<Review[]> {
-  return store.reviews.filter((r) => r.moderation_status === status);
+  const { data, error } = await db()
+    .from("reviews")
+    .select("*")
+    .eq("moderation_status", status)
+    .order("created_at", { ascending: false });
+  return unwrap(data, error, "getReviewsByStatus").map(mapReview);
 }
 
-export async function addReview(review: Review): Promise<Review> {
-  store.reviews.push(review);
-  return review;
+export type NewReview = Omit<Review, "id" | "created_at">;
+
+export async function addReview(review: NewReview): Promise<Review> {
+  const { data, error } = await db().from("reviews").insert(review).select("*").single();
+  return mapReview(unwrap(data, error, "addReview"));
 }
 
 export async function setReviewModeration(
@@ -145,27 +327,46 @@ export async function setReviewModeration(
   adminNotes?: string,
   newText?: string,
 ): Promise<Review | null> {
-  const r = store.reviews.find((rev) => rev.id === id);
-  if (!r) return null;
-  r.moderation_status = status;
-  if (adminNotes !== undefined) r.admin_notes = adminNotes;
-  if (newText !== undefined) r.review_text = newText;
-  return r;
-}
-
-export function newReviewId(): string {
-  return genId("rev");
+  const patch: Row = { moderation_status: status };
+  if (adminNotes !== undefined) patch.admin_notes = adminNotes;
+  if (newText !== undefined) patch.review_text = newText;
+  const { data, error } = await db().from("reviews").update(patch).eq("id", id).select("*").maybeSingle();
+  if (error) throw new Error(`setReviewModeration: ${error.message}`);
+  return data ? mapReview(data) : null;
 }
 
 // --- Verification --------------------------------------------------------
 
 export async function getVerificationRequests(): Promise<VerificationRequest[]> {
-  return store.verificationRequests;
+  const { data, error } = await db()
+    .from("verification_requests")
+    .select("*")
+    .order("created_at", { ascending: false });
+  return unwrap(data, error, "getVerificationRequests").map(mapVerification);
 }
 
-export async function addVerificationRequest(req: VerificationRequest): Promise<VerificationRequest> {
-  store.verificationRequests.push(req);
-  return req;
+export type NewVerificationRequest = Omit<VerificationRequest, "id" | "created_at">;
+
+export async function addVerificationRequest(
+  req: NewVerificationRequest,
+): Promise<VerificationRequest> {
+  const { data, error } = await db()
+    .from("verification_requests")
+    .insert(req)
+    .select("*")
+    .single();
+  return mapVerification(unwrap(data, error, "addVerificationRequest"));
+}
+
+export async function setProfileVerification(
+  userId: string,
+  status: VerificationRequest["admin_status"],
+  method?: string | null,
+): Promise<void> {
+  const patch: Row = { verified_status: status };
+  if (method !== undefined) patch.verification_method = method;
+  const { error } = await db().from("profiles").update(patch).eq("user_id", userId);
+  if (error) throw new Error(`setProfileVerification: ${error.message}`);
 }
 
 export async function setVerificationStatus(
@@ -173,22 +374,140 @@ export async function setVerificationStatus(
   status: VerificationRequest["admin_status"],
   adminNotes?: string,
 ): Promise<VerificationRequest | null> {
-  const req = store.verificationRequests.find((v) => v.id === id);
-  if (!req) return null;
-  req.admin_status = status;
-  if (adminNotes !== undefined) req.admin_notes = adminNotes;
-  // Reflect the decision on the user's profile if present.
-  const profile = store.profiles.find((p) => p.user_id === req.user_id);
-  if (profile) profile.verified_status = status;
+  const patch: Row = { admin_status: status };
+  if (adminNotes !== undefined) patch.admin_notes = adminNotes;
+  const { data, error } = await db()
+    .from("verification_requests")
+    .update(patch)
+    .eq("id", id)
+    .select("*")
+    .maybeSingle();
+  if (error) throw new Error(`setVerificationStatus: ${error.message}`);
+  if (!data) return null;
+  const req = mapVerification(data);
+  // Reflect the decision on the user's profile.
+  await db().from("profiles").update({ verified_status: status }).eq("user_id", req.user_id);
   return req;
 }
 
-export function newVerificationId(): string {
-  return genId("ver");
+// --- Allowed email domains ----------------------------------------------
+
+export async function getActiveAllowedDomain(domain: string): Promise<AllowedEmailDomain | null> {
+  const { data, error } = await db()
+    .from("allowed_email_domains")
+    .select("*")
+    .eq("domain", domain.toLowerCase())
+    .eq("is_active", true)
+    .maybeSingle();
+  if (error) throw new Error(`getActiveAllowedDomain: ${error.message}`);
+  return data ? mapDomain(data) : null;
+}
+
+// --- Documents -----------------------------------------------------------
+
+export type NewDocumentUpload = Omit<DocumentUpload, "id" | "created_at" | "status" | "admin_notes"> & {
+  status?: DocumentStatus;
+};
+
+export async function addDocumentUpload(doc: NewDocumentUpload): Promise<DocumentUpload> {
+  const { data, error } = await db().from("document_uploads").insert(doc).select("*").single();
+  return mapDocument(unwrap(data, error, "addDocumentUpload"));
+}
+
+export async function getDocumentUploadsForUser(userId: string): Promise<DocumentUpload[]> {
+  const { data, error } = await db()
+    .from("document_uploads")
+    .select("*")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false });
+  return unwrap(data, error, "getDocumentUploadsForUser").map(mapDocument);
+}
+
+export async function getDocumentUploadsByStatus(status: DocumentStatus): Promise<DocumentUpload[]> {
+  const { data, error } = await db()
+    .from("document_uploads")
+    .select("*")
+    .eq("status", status)
+    .order("created_at", { ascending: false });
+  return unwrap(data, error, "getDocumentUploadsByStatus").map(mapDocument);
+}
+
+export async function getPendingDocumentUploads(): Promise<DocumentUpload[]> {
+  const { data, error } = await db()
+    .from("document_uploads")
+    .select("*")
+    .in("status", ["pending", "needs_redaction"])
+    .order("created_at", { ascending: false });
+  return unwrap(data, error, "getPendingDocumentUploads").map(mapDocument);
+}
+
+export async function getDocumentUploadById(id: string): Promise<DocumentUpload | null> {
+  const { data, error } = await db().from("document_uploads").select("*").eq("id", id).maybeSingle();
+  if (error) throw new Error(`getDocumentUploadById: ${error.message}`);
+  return data ? mapDocument(data) : null;
+}
+
+export async function setDocumentStatus(
+  id: string,
+  status: DocumentStatus,
+  adminNotes?: string,
+  link?: { ship_id?: string | null; company_id?: string | null },
+): Promise<DocumentUpload | null> {
+  const patch: Row = { status };
+  if (adminNotes !== undefined) patch.admin_notes = adminNotes;
+  if (link?.ship_id !== undefined) patch.ship_id = link.ship_id;
+  if (link?.company_id !== undefined) patch.company_id = link.company_id;
+  const { data, error } = await db()
+    .from("document_uploads")
+    .update(patch)
+    .eq("id", id)
+    .select("*")
+    .maybeSingle();
+  if (error) throw new Error(`setDocumentStatus: ${error.message}`);
+  return data ? mapDocument(data) : null;
+}
+
+export async function uploadDocumentFile(
+  path: string,
+  bytes: ArrayBuffer,
+  contentType: string,
+): Promise<void> {
+  const { error } = await db()
+    .storage.from(DOCUMENT_BUCKET)
+    .upload(path, bytes, { contentType, upsert: false });
+  if (error) throw new Error(`uploadDocumentFile: ${error.message}`);
+}
+
+export async function getSignedDocumentUrl(path: string, expiresInSeconds = 300): Promise<string> {
+  const { data, error } = await db()
+    .storage.from(DOCUMENT_BUCKET)
+    .createSignedUrl(path, expiresInSeconds);
+  if (error || !data) throw new Error(`getSignedDocumentUrl: ${error?.message ?? "no url"}`);
+  return data.signedUrl;
+}
+
+// --- Pay summaries -------------------------------------------------------
+
+export type NewPaySummary = Omit<PaySummary, "id" | "created_at">;
+
+export async function addPaySummary(summary: NewPaySummary): Promise<PaySummary> {
+  const { data, error } = await db().from("pay_summaries").insert(summary).select("*").single();
+  return mapPaySummary(unwrap(data, error, "addPaySummary"));
+}
+
+export async function getPublishedPaySummariesForShip(shipId: string): Promise<PaySummary[]> {
+  const { data, error } = await db()
+    .from("pay_summaries")
+    .select("*")
+    .eq("ship_id", shipId)
+    .eq("is_published", true)
+    .order("created_at", { ascending: false });
+  return unwrap(data, error, "getPublishedPaySummariesForShip").map(mapPaySummary);
 }
 
 // --- Monetization --------------------------------------------------------
 
 export async function getMonetizationSlots() {
-  return store.monetizationSlots;
+  const { data, error } = await db().from("monetization_slots").select("*");
+  return unwrap(data, error, "getMonetizationSlots");
 }

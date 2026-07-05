@@ -6,14 +6,13 @@ import {
   addReview,
   addSuggestedShip,
   getShipByImo,
-  newReviewId,
+  type NewReview,
 } from "@/lib/data/repository";
 import { moderateReviewText } from "@/lib/moderation";
 import { buildPublicRoleLabel } from "@/lib/format";
 import type {
   Department,
   Recommendation,
-  Review,
   ReviewerType,
   Season,
 } from "@/lib/types";
@@ -65,8 +64,7 @@ export async function submitReviewAction(formData: FormData) {
 
   const moderation = moderateReviewText(text);
 
-  const review: Review = {
-    id: newReviewId(),
+  const review: NewReview = {
     ship_id: ship.id,
     company_id: ship.company_id,
     user_id: user!.user_id,
@@ -103,7 +101,6 @@ export async function submitReviewAction(formData: FormData) {
     auto_flagged: moderation.flagged,
     flag_reasons: moderation.reasons,
     admin_notes: "",
-    created_at: new Date().toISOString(),
   };
 
   await addReview(review);
