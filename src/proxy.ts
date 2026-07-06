@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { normalizeSupabaseUrl } from "./lib/supabase/env";
 
 // Refreshes the Supabase auth session on every request and writes the rotated
 // cookies onto the response. Without this, tokens can silently expire between
@@ -13,7 +14,7 @@ export async function proxy(request: NextRequest) {
   // If Supabase isn't configured yet, do nothing (app still renders).
   if (!url || !anonKey) return response;
 
-  const supabase = createServerClient(url, anonKey, {
+  const supabase = createServerClient(normalizeSupabaseUrl(url), anonKey, {
     cookies: {
       getAll() {
         return request.cookies.getAll();
