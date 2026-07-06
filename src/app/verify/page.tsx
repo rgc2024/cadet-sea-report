@@ -35,6 +35,8 @@ const NON_US_METHODS = [
   { value: "manual_review", label: "Manual document review" },
 ];
 
+export const dynamic = "force-dynamic";
+
 export default async function VerifyPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const submitted = params.submitted === "1";
@@ -75,6 +77,18 @@ export default async function VerifyPage({ searchParams }: { searchParams: Searc
           submit reviews now; they will still be moderated before publishing.
         </p>
       )}
+
+      {user.verified_status === "verified" && user.verification_method === "email_domain" && (
+        <p className="mt-4 rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+          You were automatically verified because you signed up with an approved maritime
+          academy/school email domain — no further action needed.
+        </p>
+      )}
+
+      <div className="mt-4 rounded-md bg-slate-50 px-3 py-2 text-sm text-slate-600">
+        Tip: if you sign up with an approved maritime academy/school email domain, cadet access is
+        granted automatically when you confirm your email. Otherwise, use the form below.
+      </div>
 
       <div className="mt-4 rounded-md border border-[var(--border)] bg-white p-4 text-sm text-slate-600">
         <strong className="text-navy">Your privacy is protected.</strong> We never publicly display

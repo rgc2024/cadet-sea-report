@@ -180,3 +180,67 @@ export interface CompanyClaim {
   admin_notes: string;
   created_at: string;
 }
+
+export interface AllowedEmailDomain {
+  id: string;
+  domain: string;
+  reviewer_type: ReviewerType;
+  is_active: boolean;
+  note: string | null;
+  created_at: string;
+}
+
+export type DocumentType =
+  | "cadet_contract"
+  | "pay_statement"
+  | "sea_service_letter"
+  | "credential"
+  | "other";
+
+export const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
+  cadet_contract: "Cadet contract",
+  pay_statement: "Pay statement / earnings",
+  sea_service_letter: "Sea service letter",
+  credential: "Credential document",
+  other: "Other document",
+};
+
+export type DocumentStatus = "pending" | "approved" | "rejected" | "needs_redaction";
+
+export const DOCUMENT_STATUS_LABELS: Record<DocumentStatus, string> = {
+  pending: "Pending review",
+  approved: "Approved",
+  rejected: "Rejected",
+  needs_redaction: "Needs redaction",
+};
+
+export interface DocumentUpload {
+  id: string;
+  user_id: string;
+  ship_id: string | null;
+  company_id: string | null;
+  storage_path: string;
+  original_filename: string;
+  content_type: string;
+  document_type: DocumentType;
+  status: DocumentStatus;
+  admin_notes: string;
+  created_at: string;
+}
+
+export interface PaySummary {
+  id: string;
+  document_id: string | null;
+  ship_id: string;
+  company_id: string | null;
+  role_label: string;
+  reviewer_type: ReviewerType;
+  sailing_year: number | null;
+  currency: string;
+  daily_pay_rate: number | null;
+  monthly_pay_rate: number | null;
+  overtime_available: boolean;
+  notes: string;
+  is_published: boolean;
+  created_at: string;
+}
