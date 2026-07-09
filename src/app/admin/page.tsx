@@ -3,14 +3,25 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import {
+  getPendingDocumentUploads,
   getReviewsByStatus,
   getShipById,
+  getSignedDocumentUrl,
   getVerificationRequests,
 } from "@/lib/data/repository";
 import { moderateReviewAction } from "@/lib/actions/moderation";
 import { decideVerificationAction } from "@/lib/actions/verification";
+import { addPaySummaryAction, decideDocumentAction } from "@/lib/actions/documents";
 import { StatusPill } from "@/components/StatusPill";
-import { REVIEWER_TYPE_LABELS, type Review } from "@/lib/types";
+import {
+  DOCUMENT_STATUS_LABELS,
+  DOCUMENT_TYPE_LABELS,
+  REVIEWER_TYPE_LABELS,
+  type DocumentUpload,
+  type Review,
+} from "@/lib/types";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Admin moderation — Cadet Sea Report",
@@ -109,18 +120,209 @@ async function ReviewModerationCard({ review }: { review: Review }) {
   );
 }
 
+async function DocumentReviewCard({ doc }: { doc: DocumentUpload }) {
+  const [ship, signedUrl] = await Promise.all([
+    doc.ship_id ? getShipById(doc.ship_id) : Promise.resolve(null),
+    getSignedDocumentUrl(doc.storage_path).catch(() => ""),
+  ]);
+  return (
+    <div className="rounded-lg border border-[var(--border)] bg-white p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="font-semibold text-navy">{doc.original_filename}</p>
+          <p className="text-xs text-slate-500">
+            {DOCUMENT_TYPE_LABELS[doc.document_type]} ·{" "}
+            {new Date(doc.created_at).toLocaleDateString()}
+            {ship ? ` · linked to ${ship.name} (IMO ${ship.imo_number})` : " · not linked to a ship"}
+          </p>
+        </div>
+        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-900">
+          {DOCUMENT_STATUS_LABELS[doc.status]}
+        </span>
+      </div>
+
+      {signedUrl ? (
+        <a
+          href={signedUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-3 inline-block rounded-md border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-navy hover:bg-slate-50"
+        >
+          View document (private, expires in 5 min)
+        </a>
+      ) : (
+        <p className="mt-3 text-xs text-red-600">Could not generate a secure link for this file.</p>
+      )}
+
+      {/* Decision + linking */}
+      <form action={decideDocumentAction} className="mt-4 space-y-2 border-t border-[var(--border)] pt-4">
+        <input type="hidden" name="document_id" value={doc.id} />
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="block text-sm">
+            <span className="font-medium text-navy">Link to ship IMO (optional)</span>
+            <input
+              name="imo_number"
+              defaultValue={ship?.imo_number ?? ""}
+              placeholder="e.g. 9123456"
+              className="mt-1 w-full rounded-md border border-[var(--border)] px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="block text-sm">
+            <span className="font-medium text-navy">Admin notes (private)</span>
+            <input
+              name="admin_notes"
+              defaultValue={doc.admin_notes}
+              className="mt-1 w-full rounded-md border border-[var(--border)] px-3 py-2 text-sm"
+            />
+          </label>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="submit"
+            name="status"
+            value="approved"
+            className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700"
+          >
+            Approve
+          </button>
+          <button
+            type="submit"
+            name="status"
+            value="needs_redaction"
+            className="rounded-md bg-orange-500 px-3 py-1.5 text-sm font-medium text-white hover:bg-orange-600"
+          >
+            Needs redaction
+          </button>
+          <button
+            type="submit"
+            name="status"
+            value="rejected"
+            className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700"
+          >
+            Reject
+          </button>
+        </div>
+      </form>
+
+      {/* Structured pay summary */}
+      <form action={addPaySummaryAction} className="mt-4 space-y-2 border-t border-[var(--border)] pt-4">
+        <p className="text-sm font-semibold text-navy">Enter pay summary from this document</p>
+        <input type="hidden" name="document_id" value={doc.id} />
+        <input type="hidden" name="ship_id" value={doc.ship_id ?? ""} />
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="block text-xs">
+            <span className="font-medium text-navy">Ship IMO (if not linked above)</span>
+            <input
+              name="imo_number"
+              defaultValue={ship?.imo_number ?? ""}
+              className="mt-1 w-full rounded-md border border-[var(--border)] px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="block text-xs">
+            <span className="font-medium text-navy">Public role label</span>
+            <input
+              name="role_label"
+              placeholder="e.g. Deck Cadet"
+              className="mt-1 w-full rounded-md border border-[var(--border)] px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="block text-xs">
+            <span className="font-medium text-navy">Reviewer type</span>
+            <select
+              name="reviewer_type"
+              defaultValue="cadet"
+              className="mt-1 w-full rounded-md border border-[var(--border)] px-3 py-2 text-sm"
+            >
+              {(Object.keys(REVIEWER_TYPE_LABELS) as (keyof typeof REVIEWER_TYPE_LABELS)[])
+                .filter((r) => r !== "admin")
+                .map((r) => (
+                  <option key={r} value={r}>
+                    {REVIEWER_TYPE_LABELS[r]}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label className="block text-xs">
+            <span className="font-medium text-navy">Sailing year</span>
+            <input
+              name="sailing_year"
+              type="number"
+              placeholder="2026"
+              className="mt-1 w-full rounded-md border border-[var(--border)] px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="block text-xs">
+            <span className="font-medium text-navy">Currency</span>
+            <input
+              name="currency"
+              defaultValue="USD"
+              className="mt-1 w-full rounded-md border border-[var(--border)] px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="block text-xs">
+            <span className="font-medium text-navy">Daily pay rate</span>
+            <input
+              name="daily_pay_rate"
+              type="number"
+              step="0.01"
+              className="mt-1 w-full rounded-md border border-[var(--border)] px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="block text-xs">
+            <span className="font-medium text-navy">Monthly pay rate</span>
+            <input
+              name="monthly_pay_rate"
+              type="number"
+              step="0.01"
+              className="mt-1 w-full rounded-md border border-[var(--border)] px-3 py-2 text-sm"
+            />
+          </label>
+        </div>
+        <label className="block text-xs">
+          <span className="font-medium text-navy">Notes (shown publicly)</span>
+          <input
+            name="notes"
+            placeholder="e.g. Overtime paid after 8h"
+            className="mt-1 w-full rounded-md border border-[var(--border)] px-3 py-2 text-sm"
+          />
+        </label>
+        <div className="flex flex-wrap items-center gap-4 text-sm">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" name="overtime_available" /> Overtime available
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="checkbox" name="is_published" defaultChecked /> Publish to ship page
+          </label>
+        </div>
+        <button
+          type="submit"
+          className="rounded-md bg-navy px-3 py-1.5 text-sm font-medium text-white hover:bg-navy-700"
+        >
+          Save pay summary
+        </button>
+      </form>
+    </div>
+  );
+}
+
 export default async function AdminPage({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const user = await getCurrentUser();
   if (!user) redirect("/login?next=/admin");
   if (!user.is_admin) redirect("/");
 
-  const tab = params.tab === "verification" ? "verification" : "reviews";
+  const tab =
+    params.tab === "verification"
+      ? "verification"
+      : params.tab === "documents"
+        ? "documents"
+        : "reviews";
 
-  const [pending, needsReview, verificationRequests] = await Promise.all([
+  const [pending, needsReview, verificationRequests, pendingDocuments] = await Promise.all([
     getReviewsByStatus("pending"),
     getReviewsByStatus("needs_review"),
     getVerificationRequests(),
+    getPendingDocumentUploads(),
   ]);
 
   const queue = [...needsReview, ...pending];
@@ -147,6 +349,14 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
         >
           Verification requests ({pendingVerification.length})
         </Link>
+        <Link
+          href="/admin?tab=documents"
+          className={`px-4 py-2 text-sm font-medium ${
+            tab === "documents" ? "border-b-2 border-accent text-navy" : "text-slate-500"
+          }`}
+        >
+          Documents ({pendingDocuments.length})
+        </Link>
       </div>
 
       {tab === "reviews" ? (
@@ -156,6 +366,16 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
           ) : (
             <p className="rounded-md border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
               No reviews awaiting moderation. 🎉
+            </p>
+          )}
+        </div>
+      ) : tab === "documents" ? (
+        <div className="mt-6 space-y-4">
+          {pendingDocuments.length > 0 ? (
+            pendingDocuments.map((d) => <DocumentReviewCard key={d.id} doc={d} />)
+          ) : (
+            <p className="rounded-md border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
+              No documents awaiting review.
             </p>
           )}
         </div>

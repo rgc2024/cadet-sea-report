@@ -7,9 +7,11 @@ import { Disclaimer } from "@/components/Disclaimer";
 import { MonetizationSlot } from "@/components/MonetizationSlot";
 import {
   getCompanyById,
+  getPublishedPaySummariesForShip,
   getReviewsForShip,
   getShipByImo,
 } from "@/lib/data/repository";
+import { REVIEWER_TYPE_LABELS } from "@/lib/types";
 import {
   cadetShippingScore,
   overallMarinerScore,
@@ -17,6 +19,8 @@ import {
   summaryAverage,
 } from "@/lib/scoring";
 import { formatCurrency, formatNumber, formatScore } from "@/lib/format";
+
+export const dynamic = "force-dynamic";
 
 type Params = Promise<{ imo: string }>;
 
@@ -31,9 +35,10 @@ export default async function ShipProfilePage({ params }: { params: Params }) {
   const ship = await getShipByImo(imo);
   if (!ship) notFound();
 
-  const [reviews, company] = await Promise.all([
+  const [reviews, company, verifiedPay] = await Promise.all([
     getReviewsForShip(ship.id),
     ship.company_id ? getCompanyById(ship.company_id) : Promise.resolve(null),
+    getPublishedPaySummariesForShip(ship.id),
   ]);
 
   const approved = reviews.filter((r) => r.moderation_status === "approved");
@@ -188,6 +193,41 @@ export default async function ShipProfilePage({ params }: { params: Params }) {
               <Row label="Reviews reporting pay issues" value={String(pay.payIssueCount)} />
             </dl>
           </section>
+          {verifiedPay.length > 0 && (
+            <section className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-5">
+              <h2 className="font-semibold text-navy">Verified pay summaries</h2>
+              <p className="mt-1 text-xs text-slate-500">
+                Reviewed by an admin from an uploaded document. Raw documents are never shown
+                publicly.
+              </p>
+              <ul className="mt-3 space-y-3 text-sm">
+                {verifiedPay.map((p) => (
+                  <li key={p.id} className="rounded-md border border-[var(--border)] bg-white p-3">
+                    <p className="font-semibold text-navy">
+                      {p.role_label || REVIEWER_TYPE_LABELS[p.reviewer_type]}
+                      {p.sailing_year ? ` · ${p.sailing_year}` : ""}
+                    </p>
+                    <dl className="mt-2 space-y-1">
+                      {p.daily_pay_rate !== null && (
+                        <Row
+                          label="Daily pay"
+                          value={formatCurrency(p.daily_pay_rate, p.currency)}
+                        />
+                      )}
+                      {p.monthly_pay_rate !== null && (
+                        <Row
+                          label="Monthly pay"
+                          value={formatCurrency(p.monthly_pay_rate, p.currency)}
+                        />
+                      )}
+                      <Row label="Overtime available" value={p.overtime_available ? "Yes" : "No"} />
+                    </dl>
+                    {p.notes && <p className="mt-2 text-xs text-slate-600">{p.notes}</p>}
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           <MonetizationSlot label="Sponsored maritime jobs (coming soon)" />
         </div>
       </div>
