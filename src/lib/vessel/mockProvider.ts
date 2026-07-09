@@ -3,7 +3,7 @@ import type { VesselLookupProvider, VesselRecord } from "./provider";
 
 function toRecord(ship: (typeof mockShips)[number]): VesselRecord {
   return {
-    imo_number: ship.imo_number,
+    imo_number: ship.imo_number ?? "",
     name: ship.name,
     mmsi: ship.mmsi,
     flag: ship.flag,

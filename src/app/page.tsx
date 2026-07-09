@@ -120,7 +120,7 @@ export default async function HomePage() {
                     key={r.id}
                     review={r}
                     shipName={ship?.name}
-                    shipImo={ship?.imo_number}
+                    shipImo={ship ? (ship.imo_number ?? ship.id) : undefined}
                   />
                 );
               })}

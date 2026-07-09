@@ -52,8 +52,23 @@ export const mockCompanies: Company[] = [
   },
 ];
 
+const maradDefaults = {
+  document_of_compliance_holder: null,
+  build_location: null,
+  msp: null,
+  tsp: null,
+  visa: null,
+  vta: null,
+  msc_charter: null,
+  jones_act_eligible: null,
+  militarily_useful: null,
+  source_file_name: null,
+  imported_at: null,
+};
+
 export const mockShips: Ship[] = [
   {
+    ...maradDefaults,
     id: "ship_aurora",
     imo_number: "9123456",
     name: "MV Northern Aurora",
@@ -75,6 +90,7 @@ export const mockShips: Ship[] = [
     created_at: "2025-01-10T00:00:00Z",
   },
   {
+    ...maradDefaults,
     id: "ship_meridian_spirit",
     imo_number: "9234567",
     name: "MT Meridian Spirit",
@@ -96,6 +112,7 @@ export const mockShips: Ship[] = [
     created_at: "2025-01-12T00:00:00Z",
   },
   {
+    ...maradDefaults,
     id: "ship_polaris_guardian",
     imo_number: "9345678",
     name: "PSV Polaris Guardian",
@@ -117,6 +134,7 @@ export const mockShips: Ship[] = [
     created_at: "2025-02-01T00:00:00Z",
   },
   {
+    ...maradDefaults,
     id: "ship_state_pride",
     imo_number: "9456789",
     name: "TS State Pride",
@@ -138,6 +156,7 @@ export const mockShips: Ship[] = [
     created_at: "2025-02-15T00:00:00Z",
   },
   {
+    ...maradDefaults,
     id: "ship_horizon_voyager",
     imo_number: "9567890",
     name: "MV Horizon Voyager",
@@ -159,6 +178,7 @@ export const mockShips: Ship[] = [
     created_at: "2025-01-20T00:00:00Z",
   },
   {
+    ...maradDefaults,
     id: "ship_meridian_dawn",
     imo_number: "9678901",
     name: "MT Meridian Dawn",

@@ -47,8 +47,8 @@ export async function uploadDocumentAction(formData: FormData) {
   if (!ALLOWED_TYPES.has(upload.type)) redirect("/documents?error=bad_type");
 
   const documentType = String(formData.get("document_type") ?? "other") as DocumentType;
-  const imo = String(formData.get("imo_number") ?? "").trim();
-  const ship = imo ? await getShipByImo(imo) : null;
+  const shipId = String(formData.get("ship_id") ?? "").trim();
+  const ship = shipId ? await getShipById(shipId) : null;
 
   const path = `${user!.user_id}/${randomUUID()}-${safeName(upload.name)}`;
   const bytes = await upload.arrayBuffer();

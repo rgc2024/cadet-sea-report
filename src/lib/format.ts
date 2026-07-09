@@ -19,6 +19,12 @@ export function buildPublicRoleLabel(
   return `${dept}${roleLabel}, ${SEASON_LABELS[season]} ${year}`;
 }
 
+// Ship profile URL: prefer the IMO number, fall back to the internal id for
+// ships without a known IMO (e.g. cadet-requested vessels).
+export function shipHref(ship: { imo_number: string | null; id: string }): string {
+  return `/ships/${ship.imo_number ?? ship.id}`;
+}
+
 export function formatNumber(value: number | null, suffix = ""): string {
   if (value === null || value === undefined) return "—";
   return `${value.toLocaleString("en-US")}${suffix}`;

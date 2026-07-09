@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { getCurrentUser } from "@/lib/auth";
 import { getDocumentUploadsForUser } from "@/lib/data/repository";
 import { uploadDocumentAction } from "@/lib/actions/documents";
+import { ShipPicker } from "@/components/ShipPicker";
 import {
   DOCUMENT_STATUS_LABELS,
   DOCUMENT_TYPE_LABELS,
@@ -100,17 +101,13 @@ export default async function DocumentsPage({ searchParams }: { searchParams: Se
           </select>
         </label>
 
-        <label className="block text-sm">
-          <span className="font-medium text-navy">Related ship IMO (optional)</span>
-          <input
-            name="imo_number"
-            placeholder="e.g. 9123456"
-            className="mt-1 w-full rounded-md border border-[var(--border)] px-3 py-2 text-sm"
-          />
+        <div className="block text-sm">
+          <span className="font-medium text-navy">Related ship (optional)</span>
+          <ShipPicker allowMissing={false} required={false} />
           <span className="mt-1 block text-xs text-slate-500">
             Helps us attach any verified pay data to the right ship.
           </span>
-        </label>
+        </div>
 
         <label className="block text-sm">
           <span className="font-medium text-navy">File (PDF or image, max 10 MB)</span>

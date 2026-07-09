@@ -160,6 +160,52 @@ npm run lint     # check code style
 
 ---
 
+## 9. MARAD vessel catalog (Find Your Ship)
+
+The vessel catalog is preloaded from the official **MARAD U.S.-Flag Fleet
+List** PDF, so cadets pick their ship from a searchable list instead of typing
+freetext.
+
+**How the import works**
+
+1. `scripts/extract_marad_pdf.py` parses the MARAD PDF (requires Python +
+   `pdfplumber`), validates every IMO number (7-digit check digit), normalizes
+   Y/N columns to booleans, and writes a clean intermediate file to
+   `data/marad_fleet.json`:
+
+   ```bash
+   python3 scripts/extract_marad_pdf.py "path/to/US FLAG FLEET LIST.pdf" data/marad_fleet.json
+   ```
+
+2. `scripts/import-marad.mjs` upserts that JSON into the `ships` table and
+   reports how many vessels were **added / updated / skipped / failed**:
+
+   ```bash
+   NEXT_PUBLIC_SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... \
+     node scripts/import-marad.mjs data/marad_fleet.json
+   ```
+
+**No duplicates on re-import.** Vessels are matched by IMO number first
+(a unique index enforces this in the database), falling back to
+name + operator for ships without an IMO. Re-running the import with a newer
+MARAD PDF updates existing rows in place instead of creating duplicates.
+
+**Missing or foreign-flag ships.** The MARAD list only covers the oceangoing
+U.S.-flag fleet. If a cadet can't find their ship (foreign-flag vessels, new
+ships), they click **"Can't find your ship?"** in the review form (or use
+`/ships/suggest`). This creates a `ship_requests` row plus a hidden ship record
+(`data_source = cadet_requested_pending`) that is excluded from the public
+catalog. Their review is saved immediately and linked to the hidden ship.
+Admins see pending requests in **Admin → Ship requests**, can correct the
+details, and approve (ship becomes public — foreign flags are labeled
+`foreign_flag_admin_added`) or reject the request.
+
+**Ship data sources** (`ships.data_source`): `marad_preloaded`,
+`admin_added`, `foreign_flag_admin_added`, `cadet_requested_pending`,
+`user_suggested`, `seed`.
+
+---
+
 ## Important notes
 
 - **Vessel data is illustrative mock data.** We never scrape third-party sites.
