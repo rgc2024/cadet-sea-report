@@ -2,8 +2,9 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { submitReviewAction } from "@/lib/actions/reviews";
 import { getCurrentUser } from "@/lib/auth";
-import { getShipByImo } from "@/lib/data/repository";
+import { getShipById, getShipByImo } from "@/lib/data/repository";
 import { StatusPill } from "@/components/StatusPill";
+import { ShipPicker, type PickerShip } from "@/components/ShipPicker";
 import {
   DEPARTMENT_LABELS,
   RECOMMENDATION_LABELS,
@@ -95,7 +96,25 @@ export default async function NewReviewPage({ searchParams }: { searchParams: Se
   }
 
   const prefillImo = typeof params.ship === "string" ? params.ship : "";
-  const prefillShip = prefillImo ? await getShipByImo(prefillImo) : null;
+  const prefillShip = prefillImo
+    ? /^\d+$/.test(prefillImo)
+      ? await getShipByImo(prefillImo)
+      : await getShipById(prefillImo)
+    : null;
+  const initialShip: PickerShip | null = prefillShip
+    ? {
+        id: prefillShip.id,
+        name: prefillShip.name,
+        imo_number: prefillShip.imo_number,
+        ship_type: prefillShip.ship_type,
+        operator: prefillShip.operator,
+        flag: prefillShip.flag,
+        year_built: prefillShip.year_built,
+        jones_act_eligible: prefillShip.jones_act_eligible,
+        msc_charter: prefillShip.msc_charter,
+        msp: prefillShip.msp,
+      }
+    : null;
   const shipError = params.error === "ship";
 
   const currentYear = new Date().getFullYear();
@@ -115,7 +134,8 @@ export default async function NewReviewPage({ searchParams }: { searchParams: Se
 
       {shipError && (
         <p className="mt-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
-          Ship name and IMO number are required.
+          Please select a ship from the catalog, or use “Can&apos;t find your ship?” to tell us
+          about it.
         </p>
       )}
 
@@ -123,15 +143,10 @@ export default async function NewReviewPage({ searchParams }: { searchParams: Se
         {/* Ship info */}
         <fieldset className="space-y-4">
           <legend className="text-lg font-semibold text-navy">Ship info</legend>
-          <Field label="Ship name *">
-            <input name="ship_name" required defaultValue={prefillShip?.name ?? ""} className={inputClass} />
-          </Field>
-          <Field label="IMO number *">
-            <input name="imo_number" required defaultValue={prefillShip?.imo_number ?? prefillImo} className={inputClass} />
-          </Field>
-          <Field label="Company / operator (if known)">
-            <input name="operator" defaultValue={prefillShip?.operator ?? ""} className={inputClass} />
-          </Field>
+          <div className="block text-sm">
+            <span className="font-medium text-navy">Which ship did you sail on? *</span>
+            <ShipPicker initialShip={initialShip} />
+          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Department">
               <select name="department" className={inputClass} defaultValue="engine">

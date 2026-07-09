@@ -4,8 +4,9 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import {
   addReview,
-  addSuggestedShip,
-  getShipByImo,
+  addShip,
+  addShipRequest,
+  getShipById,
   type NewReview,
 } from "@/lib/data/repository";
 import { moderateReviewText } from "@/lib/moderation";
@@ -39,22 +40,43 @@ export async function submitReviewAction(formData: FormData) {
     redirect("/verify?reason=required");
   }
 
-  const shipName = String(formData.get("ship_name") ?? "").trim();
-  const imo = String(formData.get("imo_number") ?? "").trim();
-  const operator = String(formData.get("operator") ?? "").trim();
+  const shipId = String(formData.get("ship_id") ?? "").trim();
+  const missingShip = formData.get("missing_ship") === "1";
 
-  if (!shipName || !imo) {
-    redirect("/review/new?error=ship");
-  }
+  let ship = shipId ? await getShipById(shipId) : null;
+  let missingRequest: {
+    vessel_name: string;
+    imo_number: string | null;
+    flag_country: string | null;
+    operator: string | null;
+    ship_type: string | null;
+    notes: string;
+  } | null = null;
 
-  let ship = await getShipByImo(imo);
-  if (!ship) {
-    ship = await addSuggestedShip({
-      name: shipName,
-      imo_number: imo,
-      operator: operator || null,
+  if (!ship && missingShip) {
+    const vesselName = String(formData.get("missing_name") ?? "").trim();
+    if (!vesselName) redirect("/review/new?error=ship");
+    missingRequest = {
+      vessel_name: vesselName,
+      imo_number: String(formData.get("missing_imo") ?? "").trim() || null,
+      flag_country: String(formData.get("missing_flag") ?? "").trim() || null,
+      operator: String(formData.get("missing_operator") ?? "").trim() || null,
+      ship_type: String(formData.get("missing_ship_type") ?? "").trim() || null,
+      notes: String(formData.get("missing_notes") ?? "").trim(),
+    };
+    // Hidden pending ship record: excluded from the public catalog until an
+    // admin approves the ship request.
+    ship = await addShip({
+      name: missingRequest.vessel_name,
+      imo_number: missingRequest.imo_number,
+      flag: missingRequest.flag_country,
+      ship_type: missingRequest.ship_type,
+      operator: missingRequest.operator,
+      data_source: "cadet_requested_pending",
     });
   }
+
+  if (!ship) redirect("/review/new?error=ship");
 
   const role = String(formData.get("role") ?? "cadet") as ReviewerType;
   const department = String(formData.get("department") ?? "other") as Department;
@@ -103,6 +125,24 @@ export async function submitReviewAction(formData: FormData) {
     admin_notes: "",
   };
 
-  await addReview(review);
+  const saved = await addReview(review);
+
+  if (missingRequest) {
+    await addShipRequest({
+      user_id: user!.user_id,
+      ship_id: ship.id,
+      review_id: saved.id,
+      vessel_name: missingRequest.vessel_name,
+      imo_number: missingRequest.imo_number,
+      flag_country: missingRequest.flag_country,
+      operator: missingRequest.operator,
+      ship_type: missingRequest.ship_type,
+      year_sailed: year,
+      cadet_school: null,
+      notes: missingRequest.notes,
+    });
+    redirect("/review/submitted?ship_request=1");
+  }
+
   redirect("/review/submitted");
 }

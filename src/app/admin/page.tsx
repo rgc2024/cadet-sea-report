@@ -3,22 +3,27 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import {
+  findSimilarShips,
   getPendingDocumentUploads,
   getReviewsByStatus,
   getShipById,
+  getShipRequestsByStatus,
   getSignedDocumentUrl,
   getVerificationRequests,
 } from "@/lib/data/repository";
 import { moderateReviewAction } from "@/lib/actions/moderation";
 import { decideVerificationAction } from "@/lib/actions/verification";
 import { addPaySummaryAction, decideDocumentAction } from "@/lib/actions/documents";
+import { decideShipRequestAction } from "@/lib/actions/shipRequests";
 import { StatusPill } from "@/components/StatusPill";
+import { shipHref } from "@/lib/format";
 import {
   DOCUMENT_STATUS_LABELS,
   DOCUMENT_TYPE_LABELS,
   REVIEWER_TYPE_LABELS,
   type DocumentUpload,
   type Review,
+  type ShipRequest,
 } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -113,6 +118,128 @@ async function ReviewModerationCard({ review }: { review: Review }) {
             className="rounded-md border border-[var(--border)] px-3 py-1.5 text-sm font-medium text-navy hover:bg-slate-50"
           >
             Save as pending
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+async function ShipRequestCard({ request }: { request: ShipRequest }) {
+  const similar = await findSimilarShips(request.vessel_name);
+  const duplicates = similar.filter((s) => s.id !== request.ship_id);
+  return (
+    <div className="rounded-lg border border-[var(--border)] bg-white p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="font-semibold text-navy">{request.vessel_name}</p>
+          <p className="text-xs text-slate-500">
+            {request.imo_number ? `IMO ${request.imo_number}` : "IMO unknown"}
+            {request.flag_country ? ` · ${request.flag_country}` : ""}
+            {request.ship_type ? ` · ${request.ship_type}` : ""} · requested{" "}
+            {new Date(request.created_at).toLocaleDateString()}
+          </p>
+          <p className="text-xs text-slate-500">
+            {request.review_id ? "Attached to a pending review" : "Standalone request (no review)"}
+          </p>
+        </div>
+        <StatusPill status={request.status} />
+      </div>
+
+      {request.notes && (
+        <p className="mt-2 rounded-md bg-slate-50 px-3 py-2 text-xs text-slate-600">
+          <strong>Cadet notes:</strong> {request.notes}
+        </p>
+      )}
+
+      {duplicates.length > 0 && (
+        <div className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <strong>Possible duplicates already in the catalog:</strong>
+          <ul className="mt-1 space-y-0.5">
+            {duplicates.map((s) => (
+              <li key={s.id}>
+                <Link href={shipHref(s)} className="underline" target="_blank">
+                  {s.name}
+                </Link>{" "}
+                {s.imo_number ? `(IMO ${s.imo_number})` : ""} {s.operator ? `· ${s.operator}` : ""}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <form action={decideShipRequestAction} className="mt-4 space-y-2 border-t border-[var(--border)] pt-4">
+        <input type="hidden" name="request_id" value={request.id} />
+        <p className="text-xs text-slate-500">
+          Correct any details before approving — the ship enters the public catalog with the
+          values below.
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="block text-sm">
+            <span className="font-medium text-navy">Ship name</span>
+            <input
+              name="name"
+              defaultValue={request.vessel_name}
+              className="mt-1 w-full rounded-md border border-[var(--border)] px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="block text-sm">
+            <span className="font-medium text-navy">IMO number</span>
+            <input
+              name="imo_number"
+              defaultValue={request.imo_number ?? ""}
+              className="mt-1 w-full rounded-md border border-[var(--border)] px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="block text-sm">
+            <span className="font-medium text-navy">Flag country</span>
+            <input
+              name="flag"
+              defaultValue={request.flag_country ?? ""}
+              placeholder="Foreign flags are labeled automatically"
+              className="mt-1 w-full rounded-md border border-[var(--border)] px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="block text-sm">
+            <span className="font-medium text-navy">Ship type</span>
+            <input
+              name="ship_type"
+              defaultValue={request.ship_type ?? ""}
+              className="mt-1 w-full rounded-md border border-[var(--border)] px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="block text-sm">
+            <span className="font-medium text-navy">Operator</span>
+            <input
+              name="operator"
+              defaultValue={request.operator ?? ""}
+              className="mt-1 w-full rounded-md border border-[var(--border)] px-3 py-2 text-sm"
+            />
+          </label>
+          <label className="block text-sm">
+            <span className="font-medium text-navy">Admin notes (private)</span>
+            <input
+              name="admin_notes"
+              className="mt-1 w-full rounded-md border border-[var(--border)] px-3 py-2 text-sm"
+            />
+          </label>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="submit"
+            name="decision"
+            value="approved"
+            className="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-700"
+          >
+            Approve &amp; add to catalog
+          </button>
+          <button
+            type="submit"
+            name="decision"
+            value="rejected"
+            className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700"
+          >
+            Reject
           </button>
         </div>
       </form>
@@ -316,14 +443,18 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
       ? "verification"
       : params.tab === "documents"
         ? "documents"
-        : "reviews";
+        : params.tab === "ships"
+          ? "ships"
+          : "reviews";
 
-  const [pending, needsReview, verificationRequests, pendingDocuments] = await Promise.all([
-    getReviewsByStatus("pending"),
-    getReviewsByStatus("needs_review"),
-    getVerificationRequests(),
-    getPendingDocumentUploads(),
-  ]);
+  const [pending, needsReview, verificationRequests, pendingDocuments, pendingShipRequests] =
+    await Promise.all([
+      getReviewsByStatus("pending"),
+      getReviewsByStatus("needs_review"),
+      getVerificationRequests(),
+      getPendingDocumentUploads(),
+      getShipRequestsByStatus("pending"),
+    ]);
 
   const queue = [...needsReview, ...pending];
   const pendingVerification = verificationRequests.filter((v) => v.admin_status === "pending");
@@ -357,6 +488,14 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
         >
           Documents ({pendingDocuments.length})
         </Link>
+        <Link
+          href="/admin?tab=ships"
+          className={`px-4 py-2 text-sm font-medium ${
+            tab === "ships" ? "border-b-2 border-accent text-navy" : "text-slate-500"
+          }`}
+        >
+          Ship requests ({pendingShipRequests.length})
+        </Link>
       </div>
 
       {tab === "reviews" ? (
@@ -366,6 +505,16 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
           ) : (
             <p className="rounded-md border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
               No reviews awaiting moderation. 🎉
+            </p>
+          )}
+        </div>
+      ) : tab === "ships" ? (
+        <div className="mt-6 space-y-4">
+          {pendingShipRequests.length > 0 ? (
+            pendingShipRequests.map((r) => <ShipRequestCard key={r.id} request={r} />)
+          ) : (
+            <p className="rounded-md border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
+              No ship requests pending.
             </p>
           )}
         </div>

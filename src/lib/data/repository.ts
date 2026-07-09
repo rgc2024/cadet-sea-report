@@ -10,6 +10,8 @@ import type {
   Review,
   ReviewerType,
   Ship,
+  ShipRequest,
+  ShipRequestStatus,
   VerificationRequest,
 } from "../types";
 
@@ -27,6 +29,7 @@ const sn = (v: unknown): string | null => (v == null ? null : String(v));
 const n = (v: unknown): number => Number(v);
 const nn = (v: unknown): number | null => (v == null ? null : Number(v));
 const b = (v: unknown): boolean => v === true || v === "true" || v === "t";
+const bn = (v: unknown): boolean | null => (v == null ? null : b(v));
 const arr = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
 
 // --- Mappers -------------------------------------------------------------
@@ -34,7 +37,7 @@ const arr = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
 function mapShip(r: Row): Ship {
   return {
     id: s(r.id),
-    imo_number: s(r.imo_number),
+    imo_number: sn(r.imo_number),
     name: s(r.name),
     mmsi: sn(r.mmsi),
     call_sign: sn(r.call_sign),
@@ -49,6 +52,17 @@ function mapShip(r: Row): Ship {
     operator: sn(r.operator),
     class_society: sn(r.class_society),
     company_id: sn(r.company_id),
+    document_of_compliance_holder: sn(r.document_of_compliance_holder),
+    build_location: sn(r.build_location),
+    msp: bn(r.msp),
+    tsp: bn(r.tsp),
+    visa: bn(r.visa),
+    vta: bn(r.vta),
+    msc_charter: bn(r.msc_charter),
+    jones_act_eligible: bn(r.jones_act_eligible),
+    militarily_useful: bn(r.militarily_useful),
+    source_file_name: sn(r.source_file_name),
+    imported_at: sn(r.imported_at),
     data_source: s(r.data_source),
     data_last_updated: s(r.data_last_updated),
     created_at: s(r.created_at),
@@ -185,8 +199,16 @@ function unwrap<T>(data: T | null, error: { message: string } | null, context: s
 
 // --- Ships ---------------------------------------------------------------
 
+// Ships created from a cadet's "can't find my ship" request stay hidden from
+// the public catalog until an admin approves the request.
+const HIDDEN_SHIP_SOURCE = "cadet_requested_pending";
+
 export async function getShips(): Promise<Ship[]> {
-  const { data, error } = await db().from("ships").select("*").order("name");
+  const { data, error } = await db()
+    .from("ships")
+    .select("*")
+    .neq("data_source", HIDDEN_SHIP_SOURCE)
+    .order("name");
   return unwrap(data, error, "getShips").map(mapShip);
 }
 
@@ -202,50 +224,209 @@ export async function getShipById(id: string): Promise<Ship | null> {
   return data ? mapShip(data) : null;
 }
 
+export type ShipSort =
+  | "name"
+  | "newest"
+  | "oldest"
+  | "gross_tonnage"
+  | "deadweight"
+  | "operator";
+
 export interface ShipSearchFilters {
   query?: string;
   flag?: string;
   shipType?: string;
+  operator?: string;
   company?: string;
+  jonesAct?: boolean;
+  mscCharter?: boolean;
+  msp?: boolean;
+  tsp?: boolean;
+  visa?: boolean;
+  vta?: boolean;
+  militarilyUseful?: boolean;
+  usFlag?: boolean;
+  foreignFlag?: boolean;
+  yearMin?: number;
+  yearMax?: number;
+  sort?: ShipSort;
+  limit?: number;
 }
 
 export async function searchShips(filters: ShipSearchFilters): Promise<Ship[]> {
-  let q = db().from("ships").select("*").order("name");
+  let q = db().from("ships").select("*").neq("data_source", HIDDEN_SHIP_SOURCE);
   if (filters.flag) q = q.eq("flag", filters.flag);
   if (filters.shipType) q = q.eq("ship_type", filters.shipType);
+  if (filters.operator) q = q.eq("operator", filters.operator);
   if (filters.company) q = q.eq("company_id", filters.company);
+  if (filters.jonesAct) q = q.eq("jones_act_eligible", true);
+  if (filters.mscCharter) q = q.eq("msc_charter", true);
+  if (filters.msp) q = q.eq("msp", true);
+  if (filters.tsp) q = q.eq("tsp", true);
+  if (filters.visa) q = q.eq("visa", true);
+  if (filters.vta) q = q.eq("vta", true);
+  if (filters.militarilyUseful) q = q.eq("militarily_useful", true);
+  if (filters.usFlag) q = q.ilike("flag", "%united states%");
+  if (filters.foreignFlag) q = q.not("flag", "ilike", "%united states%").not("flag", "is", null);
+  if (filters.yearMin) q = q.gte("year_built", filters.yearMin);
+  if (filters.yearMax) q = q.lte("year_built", filters.yearMax);
   const term = filters.query?.trim();
   if (term) {
-    const like = `%${term}%`;
+    const like = `%${term.replace(/[,()]/g, " ")}%`;
     q = q.or(
-      `name.ilike.${like},imo_number.ilike.${like},operator.ilike.${like},owner_manager.ilike.${like}`,
+      `name.ilike.${like},imo_number.ilike.${like},operator.ilike.${like},owner_manager.ilike.${like},ship_type.ilike.${like},document_of_compliance_holder.ilike.${like}`,
     );
   }
+  switch (filters.sort) {
+    case "newest":
+      q = q.order("year_built", { ascending: false, nullsFirst: false });
+      break;
+    case "oldest":
+      q = q.order("year_built", { ascending: true, nullsFirst: false });
+      break;
+    case "gross_tonnage":
+      q = q.order("gross_tonnage", { ascending: false, nullsFirst: false });
+      break;
+    case "deadweight":
+      q = q.order("deadweight", { ascending: false, nullsFirst: false });
+      break;
+    case "operator":
+      q = q.order("operator", { ascending: true, nullsFirst: false });
+      break;
+    default:
+      q = q.order("name");
+  }
+  if (filters.limit) q = q.limit(filters.limit);
   const { data, error } = await q;
   return unwrap(data, error, "searchShips").map(mapShip);
 }
 
-export async function addSuggestedShip(input: {
+export async function distinctOperators(): Promise<string[]> {
+  const { data, error } = await db().from("ships").select("operator").neq("data_source", HIDDEN_SHIP_SOURCE);
+  const rows = unwrap(data, error, "distinctOperators");
+  return [...new Set(rows.map((r) => sn(r.operator)).filter((o): o is string => !!o))].sort();
+}
+
+export async function addShip(input: {
   name: string;
-  imo_number: string;
+  imo_number?: string | null;
   flag?: string | null;
   ship_type?: string | null;
   operator?: string | null;
+  year_built?: number | null;
+  data_source: string;
 }): Promise<Ship> {
   const { data, error } = await db()
     .from("ships")
     .insert({
-      imo_number: input.imo_number,
+      imo_number: input.imo_number || null,
       name: input.name,
       flag: input.flag ?? null,
       ship_type: input.ship_type ?? null,
       owner_manager: input.operator ?? null,
       operator: input.operator ?? null,
-      data_source: "user_suggested",
+      year_built: input.year_built ?? null,
+      data_source: input.data_source,
     })
     .select("*")
     .single();
-  return mapShip(unwrap(data, error, "addSuggestedShip"));
+  return mapShip(unwrap(data, error, "addShip"));
+}
+
+export async function updateShip(
+  id: string,
+  fields: Partial<{
+    name: string;
+    imo_number: string | null;
+    flag: string | null;
+    ship_type: string | null;
+    operator: string | null;
+    year_built: number | null;
+    data_source: string;
+  }>,
+): Promise<void> {
+  const { error } = await db()
+    .from("ships")
+    .update({ ...fields, data_last_updated: new Date().toISOString() })
+    .eq("id", id);
+  if (error) throw new Error(`updateShip: ${error.message}`);
+}
+
+// --- Ship requests (missing / foreign-flag vessels) ------------------------
+
+function mapShipRequest(r: Row): ShipRequest {
+  return {
+    id: s(r.id),
+    user_id: sn(r.user_id),
+    ship_id: sn(r.ship_id),
+    review_id: sn(r.review_id),
+    vessel_name: s(r.vessel_name),
+    imo_number: sn(r.imo_number),
+    flag_country: sn(r.flag_country),
+    operator: sn(r.operator),
+    ship_type: sn(r.ship_type),
+    year_sailed: nn(r.year_sailed),
+    cadet_school: sn(r.cadet_school),
+    notes: s(r.notes),
+    status: s(r.status) as ShipRequestStatus,
+    admin_notes: s(r.admin_notes),
+    created_at: s(r.created_at),
+  };
+}
+
+export async function addShipRequest(input: {
+  user_id: string | null;
+  ship_id: string | null;
+  review_id: string | null;
+  vessel_name: string;
+  imo_number: string | null;
+  flag_country: string | null;
+  operator: string | null;
+  ship_type: string | null;
+  year_sailed: number | null;
+  cadet_school: string | null;
+  notes: string;
+}): Promise<ShipRequest> {
+  const { data, error } = await db().from("ship_requests").insert(input).select("*").single();
+  return mapShipRequest(unwrap(data, error, "addShipRequest"));
+}
+
+export async function getShipRequestsByStatus(status: ShipRequestStatus): Promise<ShipRequest[]> {
+  const { data, error } = await db()
+    .from("ship_requests")
+    .select("*")
+    .eq("status", status)
+    .order("created_at", { ascending: false });
+  return unwrap(data, error, "getShipRequestsByStatus").map(mapShipRequest);
+}
+
+export async function getShipRequestById(id: string): Promise<ShipRequest | null> {
+  const { data, error } = await db().from("ship_requests").select("*").eq("id", id).maybeSingle();
+  if (error) throw new Error(`getShipRequestById: ${error.message}`);
+  return data ? mapShipRequest(data) : null;
+}
+
+export async function setShipRequestStatus(
+  id: string,
+  status: ShipRequestStatus,
+  adminNotes: string,
+): Promise<void> {
+  const { error } = await db()
+    .from("ship_requests")
+    .update({ status, admin_notes: adminNotes })
+    .eq("id", id);
+  if (error) throw new Error(`setShipRequestStatus: ${error.message}`);
+}
+
+export async function findSimilarShips(name: string): Promise<Ship[]> {
+  const like = `%${name.trim().replace(/[,()]/g, " ")}%`;
+  const { data, error } = await db()
+    .from("ships")
+    .select("*")
+    .neq("data_source", HIDDEN_SHIP_SOURCE)
+    .ilike("name", like)
+    .limit(5);
+  return unwrap(data, error, "findSimilarShips").map(mapShip);
 }
 
 export async function distinctFlags(): Promise<string[]> {

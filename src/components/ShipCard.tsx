@@ -1,6 +1,8 @@
 import Link from "next/link";
 import type { Ship } from "@/lib/types";
 import { ScoreBadge } from "./ScoreBadge";
+import { ShipBadges } from "./ShipBadges";
+import { shipHref } from "@/lib/format";
 
 export function ShipCard({
   ship,
@@ -13,13 +15,15 @@ export function ShipCard({
 }) {
   return (
     <Link
-      href={`/ships/${ship.imo_number}`}
+      href={shipHref(ship)}
       className="block rounded-lg border border-[var(--border)] bg-white p-4 shadow-sm transition hover:border-accent hover:shadow"
     >
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="font-semibold text-navy">{ship.name}</h3>
-          <p className="text-xs text-slate-500">IMO {ship.imo_number}</p>
+          <p className="text-xs text-slate-500">
+            {ship.imo_number ? `IMO ${ship.imo_number}` : "IMO unknown"}
+          </p>
         </div>
         <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
           {ship.ship_type ?? "Unknown type"}
@@ -35,6 +39,9 @@ export function ShipCard({
           <dd className="truncate">{ship.operator ?? "—"}</dd>
         </div>
       </dl>
+      <div className="mt-2">
+        <ShipBadges ship={ship} compact />
+      </div>
       <div className="mt-3 flex items-center justify-between border-t border-[var(--border)] pt-3">
         <ScoreBadge score={cadetScore} label="Cadet Shipping Score" size="sm" />
         <span className="text-xs text-slate-500">

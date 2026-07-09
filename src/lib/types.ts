@@ -56,9 +56,26 @@ export type ModerationStatus = "pending" | "approved" | "rejected" | "needs_revi
 
 export type VerificationStatus = "unverified" | "pending" | "verified" | "rejected";
 
+export type ShipSource =
+  | "marad_preloaded"
+  | "admin_added"
+  | "foreign_flag_admin_added"
+  | "cadet_requested_pending"
+  | "user_suggested"
+  | "seed";
+
+export const SHIP_SOURCE_LABELS: Record<ShipSource, string> = {
+  marad_preloaded: "MARAD fleet report",
+  admin_added: "Admin added",
+  foreign_flag_admin_added: "Foreign-flag (admin approved)",
+  cadet_requested_pending: "Cadet requested (pending)",
+  user_suggested: "User suggested",
+  seed: "Seed data",
+};
+
 export interface Ship {
   id: string;
-  imo_number: string;
+  imo_number: string | null;
   name: string;
   mmsi: string | null;
   call_sign: string | null;
@@ -73,8 +90,39 @@ export interface Ship {
   operator: string | null;
   class_society: string | null;
   company_id: string | null;
+  document_of_compliance_holder: string | null;
+  build_location: string | null;
+  msp: boolean | null;
+  tsp: boolean | null;
+  visa: boolean | null;
+  vta: boolean | null;
+  msc_charter: boolean | null;
+  jones_act_eligible: boolean | null;
+  militarily_useful: boolean | null;
+  source_file_name: string | null;
+  imported_at: string | null;
   data_source: string;
   data_last_updated: string;
+  created_at: string;
+}
+
+export type ShipRequestStatus = "pending" | "approved" | "rejected";
+
+export interface ShipRequest {
+  id: string;
+  user_id: string | null;
+  ship_id: string | null;
+  review_id: string | null;
+  vessel_name: string;
+  imo_number: string | null;
+  flag_country: string | null;
+  operator: string | null;
+  ship_type: string | null;
+  year_sailed: number | null;
+  cadet_school: string | null;
+  notes: string;
+  status: ShipRequestStatus;
+  admin_notes: string;
   created_at: string;
 }
 

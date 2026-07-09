@@ -5,13 +5,15 @@ import { ScoreBadge } from "@/components/ScoreBadge";
 import { ReviewCard } from "@/components/ReviewCard";
 import { Disclaimer } from "@/components/Disclaimer";
 import { MonetizationSlot } from "@/components/MonetizationSlot";
+import { ShipBadges } from "@/components/ShipBadges";
 import {
   getCompanyById,
   getPublishedPaySummariesForShip,
   getReviewsForShip,
+  getShipById,
   getShipByImo,
 } from "@/lib/data/repository";
-import { REVIEWER_TYPE_LABELS } from "@/lib/types";
+import { REVIEWER_TYPE_LABELS, SHIP_SOURCE_LABELS, type Ship, type ShipSource } from "@/lib/types";
 import {
   cadetShippingScore,
   overallMarinerScore,
@@ -24,15 +26,25 @@ export const dynamic = "force-dynamic";
 
 type Params = Promise<{ imo: string }>;
 
+// The route accepts either an IMO number or, for ships without a known IMO,
+// the internal ship id (a UUID).
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function resolveShip(param: string): Promise<Ship | null> {
+  if (/^\d+$/.test(param)) return getShipByImo(param);
+  if (UUID_RE.test(param)) return getShipById(param);
+  return null;
+}
+
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { imo } = await params;
-  const ship = await getShipByImo(imo);
+  const ship = await resolveShip(imo);
   return { title: ship ? `${ship.name} — Cadet Sea Report` : "Vessel not found" };
 }
 
 export default async function ShipProfilePage({ params }: { params: Params }) {
   const { imo } = await params;
-  const ship = await getShipByImo(imo);
+  const ship = await resolveShip(imo);
   if (!ship) notFound();
 
   const [reviews, company, verifiedPay] = await Promise.all([
@@ -46,13 +58,15 @@ export default async function ShipProfilePage({ params }: { params: Params }) {
   const marinerScore = overallMarinerScore(reviews);
   const pay = paySummary(reviews);
 
+  const yesNo = (v: boolean | null) => (v === null ? "—" : v ? "Yes" : "No");
   const specs: { label: string; value: string }[] = [
-    { label: "IMO number", value: ship.imo_number },
+    { label: "IMO number", value: ship.imo_number ?? "—" },
     { label: "MMSI", value: ship.mmsi ?? "—" },
     { label: "Call sign", value: ship.call_sign ?? "—" },
     { label: "Flag", value: ship.flag ?? "—" },
     { label: "Ship type", value: ship.ship_type ?? "—" },
     { label: "Year built", value: ship.year_built ? String(ship.year_built) : "—" },
+    { label: "Build location", value: ship.build_location ?? "—" },
     { label: "Gross tonnage", value: formatNumber(ship.gross_tonnage, " GT") },
     { label: "Deadweight", value: formatNumber(ship.deadweight, " t") },
     { label: "Length", value: formatNumber(ship.length, " m") },
@@ -60,7 +74,18 @@ export default async function ShipProfilePage({ params }: { params: Params }) {
     { label: "Owner / manager", value: ship.owner_manager ?? "—" },
     { label: "Operator", value: ship.operator ?? "—" },
     { label: "Class society", value: ship.class_society ?? "—" },
+    { label: "DOC holder", value: ship.document_of_compliance_holder ?? "—" },
+    { label: "Jones Act eligible", value: yesNo(ship.jones_act_eligible) },
+    { label: "MSC charter", value: yesNo(ship.msc_charter) },
+    { label: "MSP", value: yesNo(ship.msp) },
+    { label: "TSP", value: yesNo(ship.tsp) },
+    { label: "VISA", value: yesNo(ship.visa) },
+    { label: "VTA", value: yesNo(ship.vta) },
+    { label: "Militarily useful", value: yesNo(ship.militarily_useful) },
   ];
+
+  const sourceLabel =
+    SHIP_SOURCE_LABELS[ship.data_source as ShipSource] ?? ship.data_source;
 
   const summaries = [
     { label: "Pay accuracy", value: summaryAverage(reviews, "pay_accuracy_rating") },
@@ -79,10 +104,13 @@ export default async function ShipProfilePage({ params }: { params: Params }) {
         <div>
           <h1 className="text-2xl font-bold text-navy">{ship.name}</h1>
           <p className="text-sm text-slate-500">
-            IMO {ship.imo_number}
+            {ship.imo_number ? `IMO ${ship.imo_number}` : "IMO unknown"}
             {ship.ship_type ? ` · ${ship.ship_type}` : ""}
             {ship.flag ? ` · ${ship.flag}` : ""}
           </p>
+          <div className="mt-1">
+            <ShipBadges ship={ship} />
+          </div>
           {company && (
             <Link
               href={`/companies/${company.id}`}
@@ -93,7 +121,7 @@ export default async function ShipProfilePage({ params }: { params: Params }) {
           )}
         </div>
         <Link
-          href={`/review/new?ship=${ship.imo_number}`}
+          href={`/review/new?ship=${ship.imo_number ?? ship.id}`}
           className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:opacity-90"
         >
           Submit a review for this ship
@@ -119,9 +147,16 @@ export default async function ShipProfilePage({ params }: { params: Params }) {
         <div className="space-y-6 lg:col-span-2">
           <section className="rounded-lg border border-[var(--border)] bg-white p-5">
             <h2 className="font-semibold text-navy">Vessel information</h2>
+            <p className="mt-1 text-xs text-slate-400">
+              Source: {sourceLabel}
+              {ship.source_file_name ? ` (${ship.source_file_name})` : ""}
+              {ship.imported_at
+                ? ` · imported ${new Date(ship.imported_at).toLocaleDateString()}`
+                : ""}
+            </p>
             {ship.data_source === "user_suggested" && (
               <p className="mt-1 text-xs text-amber-700">
-                User-suggested vessel. Details will be confirmed via a vessel-data provider later.
+                User-suggested vessel. Details will be confirmed by an admin.
               </p>
             )}
             <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
@@ -167,7 +202,10 @@ export default async function ShipProfilePage({ params }: { params: Params }) {
             ) : (
               <p className="mt-4 rounded-md border border-dashed border-slate-300 bg-white p-6 text-center text-sm text-slate-500">
                 No approved reviews yet.{" "}
-                <Link href={`/review/new?ship=${ship.imo_number}`} className="text-accent underline">
+                <Link
+                  href={`/review/new?ship=${ship.imo_number ?? ship.id}`}
+                  className="text-accent underline"
+                >
                   Be the first to review this ship.
                 </Link>
               </p>
