@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { normalizeSupabaseUrl } from "./env";
 
 // Server-only Supabase client using the service-role key. It bypasses Row Level
 // Security and MUST never be imported into client components. Use it for
@@ -14,7 +15,7 @@ export function createSupabaseAdminClient(): SupabaseClient {
       "Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY. Set them in .env.local (local) and in Vercel (production).",
     );
   }
-  cached = createClient(url, serviceKey, {
+  cached = createClient(normalizeSupabaseUrl(url), serviceKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
   return cached;

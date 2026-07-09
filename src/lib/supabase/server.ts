@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { supabaseUrl } from "./env";
 
 // Supabase client for use in Server Components and Server Actions. It reads the
 // auth session from cookies. Writing cookies only works inside Server Actions /
@@ -8,7 +9,7 @@ import { cookies } from "next/headers";
 export async function createSupabaseServerClient() {
   const cookieStore = await cookies();
   return createServerClient(
-    requireEnv("NEXT_PUBLIC_SUPABASE_URL"),
+    supabaseUrl(),
     requireEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY"),
     {
       cookies: {
